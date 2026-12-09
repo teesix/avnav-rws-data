@@ -23,16 +23,31 @@ jobs:
         run: mkdir -p uit && (gh release download bodem-${{ inputs.gebied || 'wadden' }} -D uit || echo 'nog geen bodem')
       - name: Verwerk
         run: python scripts/verwerk.py --gebied "${{ inputs.gebied || 'wadden' }}" ${{ inputs.run && format('--run {0}', inputs.run) || '' }} --uit uit
+      - name: Publiceer pakket
+        if: github.ref == 'refs/heads/main'
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          G=${{ inputs.gebied || 'wadden' }}; T=data-$G
+          gh release view $T >/dev/null 2>&1 || gh release create $T --prerelease --title "Gebiedspakket $G" --notes "Nieuwste pakket voor $G. Bron: Rijkswaterstaat / Deltares DCSM-FM 100 m via NOOS-Matroos (CC0). Niet voor navigatie." --target ${{ github.sha }}
+          NIEUW=$(python -c "import json;print(json.load(open('uit/$G.json'))['bestand'])")
+          gh release upload $T uit/$NIEUW --clobber
+          gh release upload $T uit/$G.json --clobber
+          for a in $(gh api repos/${{ github.repository }}/releases/tags/$T --jq '.assets[].name'); do
+            case $a in $G-*.bin.gz) [ "$a" = "$NIEUW" ] || gh release delete-asset $T $a -y;; esac
+          done
       - name: Vergelijk met metingen (ontwikkeling)
+        if: github.ref != 'refs/heads/main'
         continue-on-error: true
         run: python scripts/vergelijk_meting.py uit
       - name: Voorbeeldplaatjes (ontwikkeling)
+        if: github.ref != 'refs/heads/main'
         run: |
           python scripts/voorbeeld.py --map uit --naar voorbeeld
           python scripts/voorbeeld.py --map uit --naar voorbeeld --zoom 4.65,5.05,52.9,53.1 --uren 0,6,12
           python scripts/voorbeeld.py --map uit --naar voorbeeld --zoom 6.05,6.55,53.38,53.55 --uren 0,6,12
           cp uit/*.json voorbeeld/
       - name: Plaatjes naar branch voorbeeld
+        if: github.ref != 'refs/heads/main'
         run: |
           cd voorbeeld && git init -q -b voorbeeld && git add -A
           git -c user.name=actions -c user.email=actions@github.com commit -qm "voorbeeld ${{ github.run_id }}"
