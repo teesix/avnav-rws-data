@@ -1,9 +1,6 @@
 name: Probe Matroos (ontwikkeling)
 on:
   workflow_dispatch:
-  push:
-    branches: [ontwikkeling]
-    paths: [scripts/probe_vak.py, .github/workflows/probe.yml]
 jobs:
   probe:
     runs-on: ubuntu-latest

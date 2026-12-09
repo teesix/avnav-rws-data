@@ -1,0 +1,23 @@
+name: Verwerk run
+on:
+  workflow_dispatch:
+    inputs:
+      gebied: {description: "Gebied", default: "wadden"}
+      run: {description: "Run YYYYMMDDHHMM (leeg = nieuwste)", default: ""}
+  push:
+    branches: [ontwikkeling]
+    paths: [rwsdata/**, scripts/verwerk.py, regions/**, .github/workflows/verwerk.yml]
+concurrency: {group: verwerk, cancel-in-progress: false}
+jobs:
+  verwerk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements.txt
+      - name: Verwerk
+        run: python scripts/verwerk.py --gebied "${{ inputs.gebied || 'wadden' }}" ${{ inputs.run && format('--run {0}', inputs.run) || '' }} --uit uit
+      - uses: actions/upload-artifact@v4
+        with: {name: pakket, path: uit/, retention-days: 7}
