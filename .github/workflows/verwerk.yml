@@ -7,6 +7,7 @@ on:
   push:
     branches: [ontwikkeling]
     paths: [rwsdata/**, scripts/verwerk.py, regions/**, .github/workflows/verwerk.yml]
+permissions: {contents: write}
 concurrency: {group: verwerk, cancel-in-progress: false}
 jobs:
   verwerk:
@@ -16,8 +17,22 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12", cache: pip}
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements.txt matplotlib
+      - name: Bodem ophalen
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: mkdir -p uit && (gh release download bodem-${{ inputs.gebied || 'wadden' }} -D uit || echo 'nog geen bodem')
       - name: Verwerk
         run: python scripts/verwerk.py --gebied "${{ inputs.gebied || 'wadden' }}" ${{ inputs.run && format('--run {0}', inputs.run) || '' }} --uit uit
+      - name: Voorbeeldplaatjes (ontwikkeling)
+        run: |
+          python scripts/voorbeeld.py --map uit --naar voorbeeld
+          python scripts/voorbeeld.py --map uit --naar voorbeeld --zoom 4.65,5.05,52.9,53.1 --uren 0,6,12
+          python scripts/voorbeeld.py --map uit --naar voorbeeld --zoom 6.05,6.55,53.38,53.55 --uren 0,6,12
+          cp uit/*.json voorbeeld/
+      - name: Plaatjes naar branch voorbeeld
+        run: |
+          cd voorbeeld && git init -q -b voorbeeld && git add -A
+          git -c user.name=actions -c user.email=actions@github.com commit -qm "voorbeeld ${{ github.run_id }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" voorbeeld
       - uses: actions/upload-artifact@v4
         with: {name: pakket, path: uit/, retention-days: 7}
