@@ -25,7 +25,7 @@ def naar_int16(a: np.ndarray, schaal: float) -> np.ndarray:
 
 
 def schrijf_gz(pad: str, arr: np.ndarray) -> int:
-    with gzip.open(pad, "wb", compresslevel=9, mtime=0) as f:
+    with gzip.GzipFile(pad, "wb", compresslevel=9, mtime=0) as f:
         f.write(np.ascontiguousarray(arr).tobytes())
     return os.path.getsize(pad)
 

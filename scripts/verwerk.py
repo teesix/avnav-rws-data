@@ -51,6 +51,15 @@ nat = ~np.ma.getmaskarray(u0) & np.isfinite(bron["lat"]) & np.isfinite(bron["lon
 mat, geldig = bouw_interpolatie(bron["lat"], bron["lon"], nat, lats, lons)
 log(f"doelraster {nj} x {ni}, {int(geldig.sum())} natte punten ({100 * geldig.mean():.0f}%)")
 
+# Diagnose droogvallen in het bronrooster: snelheid precies 0 en/of sep gemaskeerd
+for ti, uur in uren[::6]:
+    uu = bron["velu"][ti]; vv = bron["velv"][ti]; ss = bron["sep"][ti]
+    nul = nat & (np.ma.filled(uu, 1) == 0) & (np.ma.filled(vv, 1) == 0)
+    sm = nat & np.ma.getmaskarray(ss)
+    sw = np.ma.filled(ss, np.nan)[nul]
+    log(f"  bron +{uur:2d}u: v=0 in {100*nul.sum()/nat.sum():.1f}%, sep gemaskeerd {100*sm.sum()/nat.sum():.1f}%, "
+        f"beide {100*(nul&sm).sum()/nat.sum():.1f}%, sep op v=0-cellen {np.nanmin(sw) if np.isfinite(sw).any() else float('nan'):.2f}..{np.nanmax(sw) if np.isfinite(sw).any() else float('nan'):.2f}")
+
 stapel = np.full((3, len(uren), nj, ni), np.nan)
 droog_pct = []
 for k, (ti, uur) in enumerate(uren):
