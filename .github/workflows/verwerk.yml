@@ -23,6 +23,9 @@ jobs:
         run: mkdir -p uit && (gh release download bodem-${{ inputs.gebied || 'wadden' }} -D uit || echo 'nog geen bodem')
       - name: Verwerk
         run: python scripts/verwerk.py --gebied "${{ inputs.gebied || 'wadden' }}" ${{ inputs.run && format('--run {0}', inputs.run) || '' }} --uit uit
+      - name: Vergelijk met metingen (ontwikkeling)
+        continue-on-error: true
+        run: python scripts/vergelijk_meting.py uit
       - name: Voorbeeldplaatjes (ontwikkeling)
         run: |
           python scripts/voorbeeld.py --map uit --naar voorbeeld
