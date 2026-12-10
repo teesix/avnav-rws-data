@@ -5,8 +5,9 @@ Gebaseerd op generate_dcsm_gribs.py van signalk-router-data (c) 2026 Marcel
 Verpaalen, GPL-3.0-or-later (https://github.com/marcelrv/signalk-router-data).
 Overgenomen inzichten: get_matroos.php snijdt op de server uit; alleen runs uit
 get_anal_times.php opvragen (get_matroos beantwoordt ook niet-bestaande runs);
-het globale attribuut analysis_time controleren; het model levert elke 5 minuten
-een veld, stridetime kiest daaruit (12 = elk uur); per verzoek hooguit ~25 stappen. Toegevoegd: de waterstand (veld 'sep').
+het globale attribuut analysis_time controleren; per verzoek hooguit ~25 stappen.
+Gemeten (probe_stap.py, dec. 2026): het model levert elke 10 minuten een veld;
+stridetime telt in eenheden van 5 minuten (2 = 10 min, 6 = 30 min, 12 = elk uur). Toegevoegd: de waterstand (veld 'sep').
 """
 import os
 import subprocess
@@ -23,7 +24,8 @@ DATABASE = "maps2d"
 BRON = "dcsm7_harmonie_bf_f2w_zuno"
 VELDEN = ("velu", "velv", "sep")
 MARGE_GRADEN = 0.03
-BRON_STAP_MIN = 5
+BRON_STAP_MIN = 10   # kleinste stap die het model levert
+STRIDE_EENHEID_MIN = 5
 STUK_STAPPEN = 24
 TIMEOUT_S = 180
 POGINGEN = 3
@@ -115,7 +117,7 @@ def haal_run(run: datetime, grenzen: dict, max_uren: int, werkmap: str, stap_min
     """Velden velu, velv en sep om de stap_min minuten, van +0 tot +max_uren (of het einde van de run)."""
     if stap_min % BRON_STAP_MIN:
         raise ValueError(f"stap van {stap_min} min is geen veelvoud van {BRON_STAP_MIN} min")
-    stride = stap_min // BRON_STAP_MIN
+    stride = stap_min // STRIDE_EENHEID_MIN
     stuk_min = STUK_STAPPEN * stap_min
     delen, start, eind = [], 0, max_uren * 60
     try:

@@ -12,7 +12,7 @@
 
 const MATROOS = "https://noos.matroos.rws.nl/direct/get_anal_times.php?database=maps2d&source=dcsm7_harmonie_bf_f2w_zuno";
 const MAX_VENSTER_DAGEN = 14;
-const VERWERKTIJD_MIN = 6;        // ophalen + verwerken, ruim genomen
+const VERWERKTIJD_MIN = 18;       // ophalen (elke 10 min, ~12 min) + verwerken, ruim genomen
 const HERSTART_NA_MIN = 20;       // niet vaker dan dit een nieuwe verwerking starten
 const RUN_BESCHIKBAAR_NA_MIN = 270; // een run staat ongeveer 4 uur na de run-tijd op Matroos
 
