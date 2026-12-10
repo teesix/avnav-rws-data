@@ -46,7 +46,7 @@ jobs:
           python scripts/voorbeeld.py --map uit --naar voorbeeld
           python scripts/voorbeeld.py --map uit --naar voorbeeld --zoom 4.65,5.05,52.9,53.1 --uren ${{ inputs.voorbeeld_uren || '0,6,12' }}
           python scripts/voorbeeld.py --map uit --naar voorbeeld --zoom 6.05,6.55,53.38,53.55 --uren ${{ inputs.voorbeeld_uren || '0,6,12' }}
-          cp uit/*.json voorbeeld/
+          cp uit/*.json uit/*.bin.gz voorbeeld/
       - name: Plaatjes naar branch voorbeeld
         if: github.ref != 'refs/heads/main'
         run: |
