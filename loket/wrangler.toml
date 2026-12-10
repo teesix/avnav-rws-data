@@ -1,0 +1,15 @@
+name = "avnav-rws-loket"
+main = "loket.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+REPO = "teesix/avnav-rws-data"
+GEBIEDEN = "wadden"
+NACHT = "23-6"
+
+[[kv_namespaces]]
+binding = "LOKET"
+id = "VUL_IN_NA_AANMAKEN"
+
+[triggers]
+crons = ["*/30 * * * *"]

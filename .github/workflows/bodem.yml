@@ -1,0 +1,25 @@
+name: Maak bodemkaart
+on:
+  workflow_dispatch:
+    inputs:
+      gebied: {description: "Gebied", default: "wadden"}
+  push:
+    branches: [ontwikkeling]
+    paths: [rwsdata/bodem.py, rwsdata/pakket.py, scripts/maak_bodem.py, .github/workflows/bodem.yml]
+permissions: {contents: write}
+jobs:
+  bodem:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements.txt
+      - run: python scripts/maak_bodem.py --gebied "${{ inputs.gebied || 'wadden' }}" --uit uit
+      - name: Publiceer bodem als release
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          T=bodem-${{ inputs.gebied || 'wadden' }}
+          gh release view $T >/dev/null 2>&1 || gh release create $T --prerelease --title "Bodemkaart $T" --notes "Bodem uit RWS-vaklodingen (Deltares OpenEarth), m NAP." --target ${{ github.sha }}
+          gh release upload $T uit/* --clobber
