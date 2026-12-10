@@ -1,6 +1,8 @@
 name: Probe Matroos (ontwikkeling)
 on:
   workflow_dispatch:
+    inputs:
+      script: {description: "Script in scripts/", default: "probe_vak.py"}
 jobs:
   probe:
     runs-on: ubuntu-latest
@@ -10,4 +12,4 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install netCDF4 numpy
-      - run: python scripts/probe_vak.py
+      - run: python scripts/${{ inputs.script || 'probe_vak.py' }}
