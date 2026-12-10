@@ -94,7 +94,9 @@ function statusVan(env, gebied, {s, index, bezig}) {
   const volgende = index ? new Date(Date.parse(index.run) + 3 * 36e5 + RUN_BESCHIKBAAR_NA_MIN * 6e4).toISOString() : null;
   return {
     gebied,
-    pakket: index ? {run: index.run, aangemaakt: index.aangemaakt, uren: index.uren.length, bytes: index.bytes, naam: index.naam} : null,
+    pakket: index ? {run: index.run, aangemaakt: index.aangemaakt, naam: index.naam, bytes: index.bytes,
+      varianten: (index.varianten || []).map(v => ({id: v.id, omschrijving: v.omschrijving, stap_min: v.stap_min,
+        stappen: v.minuten.length, bytes: v.bytes, bytes_uitgepakt: v.bytes_uitgepakt}))} : null,
     bezig,
     klaar_verwacht: bezig && s.gestart ? new Date(Date.parse(s.gestart) + VERWERKTIJD_MIN * 6e4).toISOString() : null,
     volgende_update_verwacht: volgende,

@@ -1,9 +1,41 @@
 {
   "id": "wadden",
   "naam": "Waddenzee",
-  "grenzen": {"min_lat": 52.88, "max_lat": 53.72, "min_lon": 4.55, "max_lon": 7.35},
-  "raster_stroming": {"dlat": 0.009, "dlon": 0.015, "omschrijving": "ongeveer 1 km"},
-  "raster_bodem": {"dlat": 0.0018, "dlon": 0.003, "omschrijving": "ongeveer 200 m"},
+  "grenzen": {
+    "min_lat": 52.88,
+    "max_lat": 53.72,
+    "min_lon": 4.55,
+    "max_lon": 7.35
+  },
+  "raster_stroming": {
+    "dlat": 0.009,
+    "dlon": 0.015,
+    "omschrijving": "ongeveer 1 km"
+  },
+  "raster_bodem": {
+    "dlat": 0.0018,
+    "dlon": 0.003,
+    "omschrijving": "ongeveer 200 m"
+  },
   "min_uren": 25,
-  "max_uren": 48
+  "max_uren": 48,
+  "rasters": [
+    {
+      "id": "800m",
+      "dlat": 0.0072,
+      "dlon": 0.012,
+      "omschrijving": "ongeveer 800 m; voor een Raspberry Pi of een trage verbinding"
+    },
+    {
+      "id": "400m",
+      "dlat": 0.0036,
+      "dlon": 0.006,
+      "omschrijving": "ongeveer 400 m; vergelijkbaar met het model zelf (270-380 m)"
+    }
+  ],
+  "tijdstappen_min": [
+    60,
+    30,
+    15
+  ]
 }

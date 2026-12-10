@@ -5,8 +5,8 @@ Gebaseerd op generate_dcsm_gribs.py van signalk-router-data (c) 2026 Marcel
 Verpaalen, GPL-3.0-or-later (https://github.com/marcelrv/signalk-router-data).
 Overgenomen inzichten: get_matroos.php snijdt op de server uit; alleen runs uit
 get_anal_times.php opvragen (get_matroos beantwoordt ook niet-bestaande runs);
-het globale attribuut analysis_time controleren; uurstappen met stridetime=12;
-per verzoek hooguit ~25 uur. Toegevoegd: de waterstand (veld 'sep').
+het globale attribuut analysis_time controleren; het model levert elke 5 minuten
+een veld, stridetime kiest daaruit (12 = elk uur); per verzoek hooguit ~25 stappen. Toegevoegd: de waterstand (veld 'sep').
 """
 import os
 import subprocess
@@ -23,8 +23,8 @@ DATABASE = "maps2d"
 BRON = "dcsm7_harmonie_bf_f2w_zuno"
 VELDEN = ("velu", "velv", "sep")
 MARGE_GRADEN = 0.03
-STUK_UREN = 25
-STRIDE_UUR = 12
+BRON_STAP_MIN = 5
+STUK_STAPPEN = 24
 TIMEOUT_S = 180
 POGINGEN = 3
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
@@ -56,10 +56,10 @@ def lijst_runs(dagen_terug: int = 2) -> list:
                   for s in tekst.split() if s.isdigit() and len(s) == 12)
 
 
-def _haal_stuk(run, grenzen, t0, t1, doel):
+def _haal_stuk(run, grenzen, t0, t1, doel, stride):
     m = MARGE_GRADEN
     url = (f"{BASIS}/get_matroos.php?source={BRON}&anal={run:%Y%m%d%H%M}"
-           f"&from={t0:%Y%m%d%H%M}&to={t1:%Y%m%d%H%M}&stridetime={STRIDE_UUR}"
+           f"&from={t0:%Y%m%d%H%M}&to={t1:%Y%m%d%H%M}&stridetime={stride}"
            f"&field={','.join(VELDEN)}&format=nc&coords=WGS84"
            f"&xmin={grenzen['min_lon'] - m:.4f}&xmax={grenzen['max_lon'] + m:.4f}"
            f"&ymin={grenzen['min_lat'] - m:.4f}&ymax={grenzen['max_lat'] + m:.4f}")
@@ -111,24 +111,28 @@ def _minuten(var):
     raise RuntimeError(f"onverwachte tijdseenheid {eenheid!r}")
 
 
-def haal_run(run: datetime, grenzen: dict, max_uren: int, werkmap: str) -> dict:
-    """Uurwaarden van velu, velv en sep van +0 tot +max_uren (of het einde van de run)."""
-    delen, start = [], 0
+def haal_run(run: datetime, grenzen: dict, max_uren: int, werkmap: str, stap_min: int = 60) -> dict:
+    """Velden velu, velv en sep om de stap_min minuten, van +0 tot +max_uren (of het einde van de run)."""
+    if stap_min % BRON_STAP_MIN:
+        raise ValueError(f"stap van {stap_min} min is geen veelvoud van {BRON_STAP_MIN} min")
+    stride = stap_min // BRON_STAP_MIN
+    stuk_min = STUK_STAPPEN * stap_min
+    delen, start, eind = [], 0, max_uren * 60
     try:
-        while start <= max_uren:
-            stop = min(start + STUK_UREN - 1, max_uren)
-            doel = os.path.join(werkmap, f"matroos_{run:%Y%m%d%H%M}_{start:02d}.nc")
+        while start <= eind:
+            stop = min(start + stuk_min - stap_min, eind)
+            doel = os.path.join(werkmap, f"matroos_{run:%Y%m%d%H%M}_{start:04d}.nc")
             t = time.monotonic()
             try:
-                _haal_stuk_met_herhaling(run=run, grenzen=grenzen, t0=run + timedelta(hours=start),
-                                         t1=run + timedelta(hours=stop), doel=doel)
+                _haal_stuk_met_herhaling(run=run, grenzen=grenzen, t0=run + timedelta(minutes=start),
+                                         t1=run + timedelta(minutes=stop), doel=doel, stride=stride)
             except GeenData:
                 if not delen:
                     raise RuntimeError(f"Matroos heeft geen data voor run {run:%Y%m%d%H%M}")
                 break
             delen.append(doel)
-            log(f"  +{start}..+{stop} u: {os.path.getsize(doel) / 1e6:.1f} MB in {time.monotonic() - t:.0f} s")
-            start = stop + 1
+            log(f"  +{start / 60:g}..+{stop / 60:g} u: {os.path.getsize(doel) / 1e6:.1f} MB in {time.monotonic() - t:.0f} s")
+            start = stop + stap_min
 
         lat = lon = None
         tijden, stapels = [], {v: [] for v in VELDEN}
@@ -158,18 +162,23 @@ def haal_run(run: datetime, grenzen: dict, max_uren: int, werkmap: str) -> dict:
     return uit
 
 
-def kies_uren(bron: dict, min_uren: int, max_uren: int) -> list:
-    """[(tijdindex, uur), ...] voor aaneengesloten hele uren vanaf de run."""
+def kies_stappen(bron: dict, stap_min: int, min_uren: int, max_uren: int) -> list:
+    """[(tijdindex, minuut), ...] voor een aaneengesloten reeks vanaf de run, om de stap_min minuten."""
     gekozen = {}
     for i, m in enumerate(bron["tijd"]):
-        uur = (m - bron["run_min"]) / 60.0
-        if 0 <= uur <= max_uren + 1e-6 and abs(uur - round(uur)) < 1e-6:
-            gekozen.setdefault(int(round(uur)), i)
+        minuut = m - bron["run_min"]
+        if 0 <= minuut <= max_uren * 60 + 1e-3 and abs(minuut - round(minuut)) < 1e-3 and round(minuut) % stap_min == 0:
+            gekozen.setdefault(int(round(minuut)), i)
     if 0 not in gekozen:
         raise RuntimeError("geen tijdstap op de run-tijd")
     laatste = 0
-    while laatste + 1 in gekozen:
-        laatste += 1
-    if laatste < min_uren:
-        raise RuntimeError(f"run reikt maar tot +{laatste} u (minimaal +{min_uren} u nodig)")
-    return [(gekozen[u], u) for u in range(laatste + 1)]
+    while laatste + stap_min in gekozen:
+        laatste += stap_min
+    if laatste < min_uren * 60:
+        raise RuntimeError(f"run reikt maar tot +{laatste / 60:g} u (minimaal +{min_uren} u nodig)")
+    return [(gekozen[m], m) for m in range(0, laatste + 1, stap_min)]
+
+
+def kies_uren(bron: dict, min_uren: int, max_uren: int) -> list:
+    """[(tijdindex, uur), ...] voor aaneengesloten hele uren vanaf de run."""
+    return [(i, m // 60) for i, m in kies_stappen(bron, 60, min_uren, max_uren)]

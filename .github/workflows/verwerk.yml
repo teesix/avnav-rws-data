@@ -13,7 +13,7 @@ concurrency: {group: verwerk, cancel-in-progress: false}
 jobs:
   verwerk:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -30,11 +30,11 @@ jobs:
         run: |
           G=${{ inputs.gebied || 'wadden' }}; T=data-$G
           gh release view $T >/dev/null 2>&1 || gh release create $T --prerelease --title "Gebiedspakket $G" --notes "Nieuwste pakket voor $G. Bron: Rijkswaterstaat / Deltares DCSM-FM 100 m via NOOS-Matroos (CC0). Niet voor navigatie." --target ${{ github.sha }}
-          NIEUW=$(python -c "import json;print(json.load(open('uit/$G.json'))['bestand'])")
-          gh release upload $T uit/$NIEUW --clobber
+          NIEUW=$(python -c "import json;d=json.load(open('uit/$G.json'));print(' '.join(v['bestand'] for v in d.get('varianten') or [d]))")
+          for f in $NIEUW; do gh release upload $T uit/$f --clobber; done
           gh release upload $T uit/$G.json --clobber
           for a in $(gh api repos/${{ github.repository }}/releases/tags/$T --jq '.assets[].name'); do
-            case $a in $G-*.bin.gz) [ "$a" = "$NIEUW" ] || gh release delete-asset $T $a -y;; esac
+            case $a in $G-*.bin.gz) case " $NIEUW " in *" $a "*) ;; *) gh release delete-asset $T $a -y;; esac;; esac
           done
       - name: Vergelijk met metingen (ontwikkeling)
         if: github.ref != 'refs/heads/main'
@@ -46,7 +46,9 @@ jobs:
           python scripts/voorbeeld.py --map uit --naar voorbeeld
           python scripts/voorbeeld.py --map uit --naar voorbeeld --zoom 4.65,5.05,52.9,53.1 --uren ${{ inputs.voorbeeld_uren || '0,6,12' }}
           python scripts/voorbeeld.py --map uit --naar voorbeeld --zoom 6.05,6.55,53.38,53.55 --uren ${{ inputs.voorbeeld_uren || '0,6,12' }}
-          cp uit/*.json uit/*.bin.gz voorbeeld/
+          cp uit/*.json uit/*-bodem*.bin.gz voorbeeld/
+          cp uit/$(python -c "import json;print(json.load(open('uit/${{ inputs.gebied || 'wadden' }}.json'))['bestand'])") voorbeeld/
+          python -c "import json;d=json.load(open('uit/${{ inputs.gebied || 'wadden' }}.json'));[print(v['id'],v['bytes'],v['bytes_uitgepakt']) for v in d['varianten']]" | tee voorbeeld/varianten.txt
       - name: Plaatjes naar branch voorbeeld
         if: github.ref != 'refs/heads/main'
         run: |

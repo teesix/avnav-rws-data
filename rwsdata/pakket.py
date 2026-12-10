@@ -6,6 +6,9 @@ little-endian waarden, gzip-gecomprimeerd. Ontbrekend = -32768.
 Stroming/waterstand: volgorde [veld][uur][rij][kolom], rij 0 = zuidelijkste
 breedte, kolom 0 = westelijkste lengte. Velden u, v (m/s x 100) en wl (m x 1000).
 Een cel met u/v maar zonder wl is op dat uur drooggevallen; zonder u/v is land.
+Per run zijn er varianten (rooster x tijdstap), elk een eigen bestand; de index
+noemt ze onder "varianten" met stap_min, minuten (na de run) en raster. Bovenin
+de index staat de eerste variant, zodat lezers van de eerste opzet blijven werken.
 Bodem: [rij][kolom], m NAP x 100 (positief = boven NAP)."""
 import gzip
 import json
