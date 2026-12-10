@@ -10,6 +10,16 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from scipy.interpolate import RegularGridInterpolator
+from scipy.ndimage import distance_transform_edt
+
+
+def vul_droog(w):
+    """NaN-cellen vullen met de waarde van de dichtstbijzijnde cel met een waarde."""
+    nat = np.isfinite(w)
+    if nat.all():
+        return w
+    _, (ii, jj) = distance_transform_edt(~nat, return_indices=True)
+    return w[ii, jj]
 
 p = argparse.ArgumentParser()
 p.add_argument("--map", default="uit")
@@ -38,6 +48,18 @@ if os.path.exists(bj):
     bodem = b * 0.01
     blats = br["lat0"] + br["dlat"] * np.arange(br["nlat"]); blons = br["lon0"] + br["dlon"] * np.arange(br["nlon"])
 
+if bodem is not None:
+    # zee = cellen die in de run ooit stroming hebben; naar het bodemraster (dichtstbijzijnde cel)
+    zee = np.isfinite(u).any(axis=0)
+    ib = np.clip(np.rint((blats - lats[0]) / (lats[1] - lats[0])).astype(int), 0, len(lats) - 1)
+    jb = np.clip(np.rint((blons - lons[0]) / (lons[1] - lons[0])).astype(int), 0, len(lons) - 1)
+    zee_b = zee[np.ix_(ib, jb)]
+    # Smalle gaten in de bodem langs dijken en havens (vaklodingen stoppen net voor de kust):
+    # tot 3 cellen (ongeveer 600 m) vullen met de dichtstbijzijnde gemeten bodem.
+    gat = np.isnan(bodem)
+    afst, (bi_, bj_) = distance_transform_edt(gat, return_indices=True)
+    bodem = np.where(gat & (afst <= 3), bodem[bi_, bj_], bodem)
+
 run = datetime.strptime(idx["run"], "%Y-%m-%dT%H:%MZ")
 uren = [int(x) for x in a.uren.split(",")] if a.uren else list(range(0, len(idx["uren"]), 6))
 lon0, lon1, lat0, lat1 = [float(x) for x in a.zoom.split(",")]
@@ -46,14 +68,19 @@ for k in uren:
     fig, ax = plt.subplots(figsize=(12, 12 * (lat1 - lat0) * asp / (lon1 - lon0) + 0.6), dpi=110)
     ax.set_facecolor("#e8f4f8")
     if bodem is not None:
-        # waterstand naar het bodemraster (lineair, NaN = droog -> waterstand van buren onbekend)
-        w = wl[k].copy()
-        f = RegularGridInterpolator((lats, lons), np.where(np.isfinite(w), w, np.nanmean(w)), bounds_error=False)
+        # waterstand naar het bodemraster. Droge cellen (en land) krijgen de waterstand van de
+        # dichtstbijzijnde natte cel, zodat het wateroppervlak doorloopt over de droge plaat.
+        # Eerder kregen ze het gemiddelde van het hele gebied; dat gaf sprongen en open lijnen.
+        w = vul_droog(wl[k])
+        f = RegularGridInterpolator((lats, lons), w, bounds_error=False, fill_value=None)
         BL, BG = np.meshgrid(blats, blons, indexing="ij")
         wlb = f(np.column_stack([BL.ravel(), BG.ravel()])).reshape(BL.shape)
         diepte = wlb - bodem
-        m = (BG >= lon0 - .05) & (BG <= lon1 + .05) & (BL >= lat0 - .05) & (BL <= lat1 + .05)
-        ax.contourf(blons, blats, np.where(bodem > 0, 1, np.nan), levels=[0, 2], colors=["#d9ecc4"])
+        # Gat in de bodem (vaklodingen meten niet op land): is het daar in het model ook land,
+        # of is de modelcel nu droog, dan telt het als droog, zodat de lijnen langs kust en eilanden sluiten.
+        droog_b = np.isnan(wl[k])[np.ix_(ib, jb)]
+        diepte[np.isnan(bodem) & (~zee_b | droog_b)] = -9.0
+        ax.contourf(blons, blats, np.where(diepte < 0, 1, np.nan), levels=[0, 2], colors=["#d9ecc4"])
         for lev, col in [(0, "#c8a032"), (a.diepgang, "#e02020"), (2, "#20c0d0"), (5, "#2050e0")]:
             cs = ax.contour(blons, blats, diepte, levels=[lev], colors=[col], linewidths=1.6)
             ax.clabel(cs, fmt=lambda x: f"{int(x)}:{int(round((x % 1) * 10))}", fontsize=8)
