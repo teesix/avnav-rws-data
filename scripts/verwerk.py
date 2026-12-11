@@ -131,6 +131,7 @@ index = {
     "velden": VELDEN,
     "varianten": pakketten,
     "bodem": f"{a.gebied}-bodem.json",
+    "bodemversies": f"{a.gebied}-bodem-versies.json",
     "bron": "Rijkswaterstaat / Deltares DCSM-FM 100 m via NOOS-Matroos (open data, CC0)",
     "let_op": "Geen officieel RWS-product; niet voor navigatie gebruiken.",
 }

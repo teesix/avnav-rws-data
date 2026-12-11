@@ -108,7 +108,8 @@ async function proxyAsset(env, tag, naam, request, ctx) {
   if (!/^[A-Za-z0-9._-]+$/.test(naam)) return json({fout: "ongeldige naam"}, 400);
   const cache = caches.default;
   const sleutel = new Request(new URL(request.url).toString());
-  const vast = naam.endsWith(".bin.gz");
+  // Alleen bestanden met een run of versie in de naam veranderen nooit; <gebied>-bodem.json e.d. wel.
+  const vast = naam.endsWith(".bin.gz") && /\d{8}/.test(naam);
   if (vast) {
     const c = await cache.match(sleutel);
     if (c) return c;

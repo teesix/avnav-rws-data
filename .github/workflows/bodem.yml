@@ -1,25 +1,116 @@
-name: Maak bodemkaart
+name: Bodemversies
+# Dagelijks: kandidaat vrijgeven of afwijzen. Maandag (of op verzoek): kijken of er
+# nieuwe vaklodingen zijn; zo ja een kandidaat bouwen, vergelijken en melden in een issue.
+# Label 'goedgekeurd' op het issue geeft direct vrij; 'afgekeurd' of het issue sluiten wijst af.
 on:
+  schedule:
+    - cron: "17 5 * * *"
   workflow_dispatch:
     inputs:
       gebied: {description: "Gebied", default: "wadden"}
-  push:
-    branches: [ontwikkeling]
-    paths: [rwsdata/bodem.py, rwsdata/pakket.py, scripts/maak_bodem.py, .github/workflows/bodem.yml]
-permissions: {contents: write}
+      actie:
+        description: "Wat doen"
+        type: choice
+        options: [automatisch, controle-forceren, vrijgeven, afwijzen]
+        default: automatisch
+  issues:
+    types: [labeled, closed]
+permissions: {contents: write, issues: write}
+concurrency: {group: bodem, cancel-in-progress: false}
 jobs:
   bodem:
+    if: github.event_name != 'issues' || contains(github.event.issue.labels.*.name, 'bodem')
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    env:
+      GH_TOKEN: ${{ github.token }}
+      G: ${{ inputs.gebied || 'wadden' }}
+      ACTIE: ${{ inputs.actie || 'automatisch' }}
+      R: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12", cache: pip}
-      - run: pip install -r requirements.txt
-      - run: python scripts/maak_bodem.py --gebied "${{ inputs.gebied || 'wadden' }}" --uit uit
-      - name: Publiceer bodem als release
-        env: {GH_TOKEN: "${{ github.token }}"}
+      - run: pip install -r requirements.txt matplotlib
+      - name: Release ophalen
         run: |
-          T=bodem-${{ inputs.gebied || 'wadden' }}
-          gh release view $T >/dev/null 2>&1 || gh release create $T --prerelease --title "Bodemkaart $T" --notes "Bodem uit RWS-vaklodingen (Deltares OpenEarth), m NAP." --target ${{ github.sha }}
-          gh release upload $T uit/* --clobber
+          T=bodem-$G; mkdir -p rel
+          gh release view $T >/dev/null 2>&1 || gh release create $T --prerelease --title "Bodemkaart $G" \
+            --notes "Bodemversies uit RWS-vaklodingen (Deltares OpenEarth), m NAP. Overzicht: $G-bodem-versies.json." --target ${{ github.sha }}
+          gh release download $T -D rel --clobber || true
+          for l in bodem:0e8a16 goedgekeurd:1d76db afgekeurd:d93f0b; do
+            gh api repos/$R/labels -f name=${l%%:*} -f color=${l##*:} >/dev/null 2>&1 || true
+          done
+      - name: Kandidaat vrijgeven of afwijzen
+        id: beslis
+        run: |
+          K=$(python -c "import json,sys;d=json.load(open('rel/$G-bodem-versies.json'));k=d.get('kandidaat') or {};print(k.get('versie',''),k.get('issue',0),k.get('vrijgave_na',''),k.get('controle',''))" 2>/dev/null || true)
+          read V I VRIJ CTRL <<< "$K"
+          if [ -z "$V" ]; then echo "geen kandidaat"; exit 0; fi
+          LAB=""; STAAT=open
+          if [ "$I" != 0 ]; then
+            LAB=$(gh api repos/$R/issues/$I --jq '[.labels[].name]|join(",")'); STAAT=$(gh api repos/$R/issues/$I --jq .state)
+          fi
+          NU=$(date -u +%Y-%m-%dT%H:%MZ); BESLUIT=wacht
+          case ",$LAB," in *,afgekeurd,*) BESLUIT=afwijzen;; esac
+          [ "$BESLUIT" = wacht ] && [ "$STAAT" = closed ] && case ",$LAB," in *,goedgekeurd,*) ;; *) BESLUIT=afwijzen;; esac
+          [ "$ACTIE" = afwijzen ] && BESLUIT=afwijzen
+          if [ "$BESLUIT" = wacht ]; then
+            case ",$LAB," in *,goedgekeurd,*) BESLUIT=vrijgeven;; esac
+            [ "$ACTIE" = vrijgeven ] && BESLUIT=vrijgeven
+            [ "$CTRL" = ok ] && [[ "$NU" > "$VRIJ" ]] && BESLUIT=vrijgeven
+          fi
+          echo "kandidaat $V (issue $I, controle $CTRL, vrijgave na $VRIJ): $BESLUIT"
+          [ "$BESLUIT" = wacht ] && exit 0
+          if [ "$BESLUIT" = vrijgeven ]; then
+            F=""; [ "$CTRL" != ok ] && F=--forceer
+            python scripts/bodem_versies.py vrijgeven --map rel --gebied $G $F > uit.txt
+            TEKST="Bodem $V is vrijgegeven en nu actueel. De vorige versie blijft beschikbaar."
+            gh release upload bodem-$G rel/$G-bodem.json --clobber
+          else
+            python scripts/bodem_versies.py afwijzen --map rel --gebied $G > uit.txt
+            TEKST="Kandidaat $V is afgewezen; de actuele bodem blijft ongewijzigd."
+          fi
+          cat uit.txt
+          gh release upload bodem-$G rel/$G-bodem-versies.json --clobber
+          for a in $(sed -n 's/^weg=//p' uit.txt); do gh release delete-asset bodem-$G "$a" -y || true; done
+          if [ "$I" != 0 ]; then
+            gh api repos/$R/issues/$I/comments -f body="$TEKST" >/dev/null
+            gh api -X PATCH repos/$R/issues/$I -f state=closed >/dev/null
+          fi
+          echo "klaar=ja" >> $GITHUB_OUTPUT
+      - name: Controle op nieuwe vaklodingen
+        id: controle
+        if: steps.beslis.outputs.klaar != 'ja' && github.event_name != 'issues'
+        run: |
+          if [ "$ACTIE" = controle-forceren ] || [ "$(date -u +%u)" = 1 ] || [ ! -f rel/$G-bodem-versies.json ]; then
+            python scripts/bodem_versies.py controle --map rel --gebied $G
+            [ "$ACTIE" = controle-forceren ] && echo "nieuw=true" >> $GITHUB_OUTPUT || true
+          else
+            echo "geen controledag"
+          fi
+      - name: Kandidaat bouwen, vergelijken en melden
+        if: steps.controle.outputs.nieuw == 'true'
+        run: |
+          V=$(date -u +%Y%m%d)
+          python scripts/maak_bodem.py --gebied $G --uit rel --versie $V
+          if [ -f rel/$G-bodem.json ]; then
+            python scripts/bodem_versies.py vergelijk --oud rel/$G-bodem.json --nieuw rel/$G-v$V-bodem.json \
+              --png rel/$G-v$V-bodem-verschil.png --md verschil.md > ctrl.txt
+          else
+            echo "Eerste versie; niets om mee te vergelijken." > verschil.md; echo controle=ok > ctrl.txt
+          fi
+          CTRL=$(sed -n 's/^controle=//p' ctrl.txt)
+          for f in rel/$G-v$V-bodem*; do gh release upload bodem-$G "$f" --clobber; done
+          PNG=""; [ -f rel/$G-v$V-bodem-verschil.png ] && PNG="![verschilkaart](https://github.com/$R/releases/download/bodem-$G/$G-v$V-bodem-verschil.png)"
+          if [ "$CTRL" = ok ]; then
+            KOP="Nieuwe bodem $V voor $G: wordt over 7 dagen vanzelf actueel"
+            UITLEG="Alle controles zijn goed. Over 7 dagen wordt deze bodem actueel. Label **goedgekeurd** geeft hem direct vrij; label **afgekeurd** of dit issue sluiten wijst hem af."
+          else
+            KOP="Nieuwe bodem $V voor $G: AFGEKEURD door de controle"
+            UITLEG="Een of meer controles zijn fout. De bodem wordt niet vanzelf vrijgegeven. Label **goedgekeurd** geeft hem toch vrij; sluit dit issue om hem af te wijzen."
+          fi
+          printf '%s\n\n%s\n\n%s\n\n%s\n' "$UITLEG" "$(cat verschil.md)" "$PNG" "Run: ${{ github.server_url }}/$R/actions/runs/${{ github.run_id }}" > body.md
+          I=$(gh api repos/$R/issues -f title="$KOP" -F body=@body.md -f "labels[]=bodem" --jq .number)
+          python scripts/bodem_versies.py kandidaat --map rel --gebied $G --versie $V --issue $I --controle $CTRL
+          gh release upload bodem-$G rel/$G-bodem-versies.json --clobber

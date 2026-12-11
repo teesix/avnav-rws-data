@@ -20,6 +20,17 @@ def log(*a):
     print(*a, file=sys.stderr, flush=True)
 
 
+def dag_naar_iso(dag: float) -> str:
+    """Dagen sinds 1970-01-01 (tijdas van de vaklodingen) als datum JJJJ-MM-DD."""
+    return (np.datetime64("1970-01-01") + np.timedelta64(int(round(dag)), "D")).astype(str)
+
+
+def laatste_meting(naam: str) -> str:
+    """Datum van de nieuwste meting in een kaartblad, zonder de bodem zelf te lezen."""
+    with netCDF4.Dataset(DAP + naam) as ds:
+        return dag_naar_iso(float(np.nanmax(np.asarray(ds["time"][:], dtype=np.float64))))
+
+
 def kaartbladen() -> list:
     with urllib.request.urlopen(CATALOGUS, timeout=120) as r:
         xml = r.read().decode()
@@ -28,6 +39,7 @@ def kaartbladen() -> list:
 
 def maak_bodem(grenzen: dict, lats: np.ndarray, lons: np.ndarray):
     """Per doelcel: gemiddelde bodem en ondiepste bodem (m NAP), en het gemiddelde meetjaar.
+    Geeft ook de gebruikte kaartbladen met hun nieuwste meetdatum, en de bladen buiten het gebied.
     Per kaartblad wordt per punt de meest recente meting genomen. De metingen worden van
     nieuw naar oud gelezen; na STOP_NA oudere metingen zonder nieuwe punten stopt het blad."""
     nj, ni = len(lats), len(lons)
@@ -36,7 +48,7 @@ def maak_bodem(grenzen: dict, lats: np.ndarray, lons: np.ndarray):
     aantal = np.zeros(nj * ni)
     jaren = np.zeros(nj * ni)
     hoogste = np.full(nj * ni, -np.inf)
-    gebruikt = []
+    gebruikt, buiten, overgeslagen = {}, [], []
     for naam in kaartbladen():
         try:
             with netCDF4.Dataset(DAP + naam) as ds:
@@ -45,6 +57,7 @@ def maak_bodem(grenzen: dict, lats: np.ndarray, lons: np.ndarray):
                 lo = np.ma.filled(ds["lon"][::25, ::25], np.nan)
                 if (np.nanmax(la) < grenzen["min_lat"] - 0.01 or np.nanmin(la) > grenzen["max_lat"] + 0.01
                         or np.nanmax(lo) < grenzen["min_lon"] - 0.01 or np.nanmin(lo) > grenzen["max_lon"] + 0.01):
+                    buiten.append(naam)
                     continue
                 la = np.ma.filled(ds["lat"][::STAP, ::STAP], np.nan)
                 lo = np.ma.filled(ds["lon"][::STAP, ::STAP], np.nan)
@@ -65,6 +78,7 @@ def maak_bodem(grenzen: dict, lats: np.ndarray, lons: np.ndarray):
                         break
         except Exception as e:
             log(f"  {naam}: overgeslagen ({type(e).__name__}: {e})")
+            overgeslagen.append(naam)
             continue
         ok = np.isfinite(laatste) & np.isfinite(la) & np.isfinite(lo)
         j = np.rint((la[ok] - lats[0]) / dlat).astype(int)
@@ -75,10 +89,13 @@ def maak_bodem(grenzen: dict, lats: np.ndarray, lons: np.ndarray):
         np.add.at(aantal, idx, 1)
         np.add.at(jaren, idx, jaar[ok][binnen])
         np.maximum.at(hoogste, idx, laatste[ok][binnen])
-        gebruikt.append(naam)
+        if binnen.any():
+            gebruikt[naam] = dag_naar_iso(float(dagen.max()))
+        else:
+            buiten.append(naam)
         log(f"  {naam}: {int(binnen.sum())} punten uit {gelezen} van {len(dagen)} metingen")
     with np.errstate(invalid="ignore", divide="ignore"):
         bodem = (som / aantal).reshape(nj, ni)
         jaar = (jaren / aantal).reshape(nj, ni)
     ondiepst = np.where(aantal > 0, hoogste, np.nan).reshape(nj, ni)
-    return bodem, ondiepst, jaar, gebruikt
+    return bodem, ondiepst, jaar, gebruikt, buiten, overgeslagen
