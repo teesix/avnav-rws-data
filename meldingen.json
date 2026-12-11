@@ -1,0 +1,4 @@
+{
+ "toelichting": "Algemene berichten voor de gebruikers van de plugin. Het loket geeft ze door in /gebieden. Elk bericht krijgt een vaste id; de plugin toont een id maar één keer. 'gebied' leeg = voor iedereen. 'vanaf' en 'tot' (ISO, UTC) bepalen wanneer het bericht zichtbaar is.",
+ "meldingen": []
+}

@@ -37,5 +37,11 @@
     60,
     30,
     10
-  ]
+  ],
+  "bodemversies": {
+    "overgang_dagen": 14,
+    "controle_dag": 1,
+    "bewaar_ouder": 1,
+    "omschrijving": "overgang_dagen: zolang is een nieuwe bodem te testen voor hij standaard wordt; controle_dag: 1 = maandag; bewaar_ouder: aantal oudere versies naast de actuele"
+  }
 }

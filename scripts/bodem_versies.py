@@ -6,8 +6,12 @@ vergelijken met de actuele bodem, en vrijgeven of afwijzen.
 Alle versies staan in de release bodem-<gebied>, met een overzicht in
 <gebied>-bodem-versies.json:
   {"actueel": "20261211", "vorige": "20260610",
-   "kandidaat": {"versie": ..., "issue": 12, "vrijgave_na": ISO, "controle": "ok"} of null,
-   "versies": [{"versie", "json", "aangemaakt", "meetjaar"}, ...]}   (nieuwste eerst)
+   "kandidaat": {"versie": ..., "json": ..., "issue": 12, "vrijgave_na": ISO, "controle": "ok"} of null,
+   "versies": [{"versie", "json", "aangemaakt", "meetjaar"}, ...],   (nieuwste eerst)
+   "laatste_controle": ISO, "volgende_controle": ISO,
+   "melding": {"id", "soort", "gebied", "titel", "tekst", "vanaf"} of null}
+Tijdens de overgangsperiode is de kandidaat in de plugin te kiezen als "Nieuw (test)".
+Instellingen per gebied staan in regions/<gebied>.json onder "bodemversies".
 <gebied>-bodem.json is altijd een kopie van de json van de actuele versie, voor
 lezers die alleen de actuele bodem kennen. De plugin biedt actueel en vorige aan.
 
@@ -25,7 +29,6 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-BEWAAR = 3          # zoveel vrijgegeven versies blijven staan
 SCHUIF_M = 0.5      # verschil dat telt als verschoven bodem
 GRENS = {           # controles op een kandidaat
     "verloren_max": 0.01,         # aandeel van de oude dekking dat wegvalt
@@ -38,6 +41,56 @@ GRENS = {           # controles op een kandidaat
 
 def nu():
     return datetime.now(timezone.utc)
+
+
+def instellingen(g):
+    from rwsdata import laad_gebied
+    st = {"overgang_dagen": 14, "controle_dag": 1, "bewaar_ouder": 1}
+    st.update(laad_gebied(g).get("bodemversies", {}))
+    return st
+
+
+def volgende_controle(st, vanaf=None):
+    """Eerstvolgende controledag (ISO-weekdag, 1 = maandag) na vanaf, om 05:17 UTC."""
+    d = (vanaf or nu()).replace(hour=5, minute=17, second=0, microsecond=0)
+    d += timedelta(days=1)
+    while d.isoweekday() != int(st["controle_dag"]):
+        d += timedelta(days=1)
+    return d.strftime("%Y-%m-%dT%H:%MZ")
+
+
+def datum_nl(iso):
+    maanden = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus",
+               "september", "oktober", "november", "december"]
+    d = datetime.strptime(iso[:10], "%Y-%m-%d")
+    return f"{d.day} {maanden[d.month - 1]} {d.year}"
+
+
+UITLEG = ("De bodem van de Waddenzee verschuift: platen groeien en geulen verleggen zich. "
+          "Rijkswaterstaat meet elk jaar delen van het gebied opnieuw (de vaklodingen). "
+          "Zodra er nieuwe metingen zijn, komt er een nieuwe bodemkaart voor de dieptelijnen.")
+
+
+def zet_melding(ov, g, st, soort, meld_url=""):
+    """Bericht voor de gebruikers in de plugin; het loket geeft het door."""
+    k, akt, vor = ov.get("kandidaat"), ov.get("actueel"), ov.get("vorige")
+    controle = f"De volgende controle op nieuwe metingen is op {datum_nl(ov['volgende_controle'])}."
+    meld = f" Problemen of vreemde dieptelijnen? Meld het via {meld_url}." if meld_url else " Problemen of vreemde dieptelijnen? Meld het alsjeblieft."
+    oud = (f"Er blijft maximaal {st['bewaar_ouder']} oudere versie beschikbaar; "
+           "bij de volgende nieuwe bodem vervalt de oudste.")
+    if soort == "kandidaat" and k:
+        tekst = (f"{UITLEG} Er is een nieuwe bodem klaar (versie {k['versie']}, metingen tot en met "
+                 f"{k['meetjaar']['max']}). Je kunt hem nu al testen: kies bij Instellingen, Bodem, de optie Nieuw (test). "
+                 f"Op {datum_nl(k['vrijgave_na'])} wordt hij standaard.{meld} {oud} {controle}")
+        ov["melding"] = {"id": f"bodem-{g}-{k['versie']}-test", "soort": "bodem", "gebied": g,
+                         "titel": "Nieuwe bodem om te testen", "tekst": tekst, "vanaf": ov["bijgewerkt"]}
+    elif soort == "vrijgegeven" and akt:
+        terug = f" De vorige bodem (versie {vor}) blijft te kiezen bij Instellingen, Bodem, Vorige." if vor else ""
+        tekst = f"{UITLEG} Bodem versie {akt} is nu standaard.{terug}{meld} {oud} {controle}"
+        ov["melding"] = {"id": f"bodem-{g}-{akt}", "soort": "bodem", "gebied": g,
+                         "titel": "Nieuwe bodem in gebruik", "tekst": tekst, "vanaf": ov["bijgewerkt"]}
+    elif soort == "afgewezen":
+        ov["melding"] = None
 
 
 def uitvoer(**kv):
@@ -114,6 +167,10 @@ def controle(a):
             nieuw.append(f"{naam} ({bekend[naam]} -> {d})")
     for n in nieuw:
         print("nieuw:", n, file=sys.stderr)
+    st = instellingen(a.gebied)
+    ov["laatste_controle"] = nu().strftime("%Y-%m-%dT%H:%MZ")
+    ov["volgende_controle"] = volgende_controle(st)
+    schrijf(versies_pad(a.map, a.gebied), ov)
     uitvoer(nieuw="true" if nieuw else "false",
             reden=f"{len(nieuw)} kaartbladen met nieuwe metingen" if nieuw else "geen nieuwe metingen")
 
@@ -194,10 +251,17 @@ def kandidaat(a):
     pad = versies_pad(a.map, a.gebied)
     ov = lees_json(pad, leeg_overzicht(a.gebied))
     meta = lees_json(os.path.join(a.map, f"{a.gebied}-v{a.versie}-bodem.json"))
+    st = instellingen(a.gebied)
+    dagen = a.dagen if a.dagen is not None else int(st["overgang_dagen"])
     ov["kandidaat"] = {"versie": a.versie, "issue": a.issue, "controle": a.controle,
+                       "json": f"{a.gebied}-v{a.versie}-bodem.json",
                        "aangemaakt": meta["aangemaakt"], "meetjaar": meta["meetjaar"],
-                       "vrijgave_na": (nu() + timedelta(days=a.dagen)).strftime("%Y-%m-%dT%H:%MZ")}
+                       "vrijgave_na": (nu() + timedelta(days=dagen)).strftime("%Y-%m-%dT%H:%MZ")}
     ov["bijgewerkt"] = nu().strftime("%Y-%m-%dT%H:%MZ")
+    ov["laatste_controle"] = ov["bijgewerkt"]
+    ov["volgende_controle"] = volgende_controle(st, datetime.strptime(ov["kandidaat"]["vrijgave_na"], "%Y-%m-%dT%H:%MZ").replace(tzinfo=timezone.utc))
+    if a.controle == "ok":
+        zet_melding(ov, a.gebied, st, "kandidaat", a.meld_url)
     schrijf(pad, ov)
     uitvoer(versie=a.versie)
 
@@ -224,11 +288,14 @@ def vrijgeven(a):
     ov["versies"].insert(0, {"versie": k["versie"], "json": f"{a.gebied}-v{k['versie']}-bodem.json",
                              "aangemaakt": k["aangemaakt"], "meetjaar": k["meetjaar"],
                              "vrijgegeven": nu().strftime("%Y-%m-%dT%H:%MZ")})
-    ov["versies"] = ov["versies"][:BEWAAR]
+    st = instellingen(a.gebied)
+    ov["versies"] = ov["versies"][:1 + int(st["bewaar_ouder"])]
     ov["vorige"] = ov.get("actueel")
     ov["actueel"] = k["versie"]
     ov["kandidaat"] = None
     ov["bijgewerkt"] = nu().strftime("%Y-%m-%dT%H:%MZ")
+    ov["volgende_controle"] = volgende_controle(st)
+    zet_melding(ov, a.gebied, st, "vrijgegeven", a.meld_url)
     schrijf(pad, ov)
     shutil.copyfile(os.path.join(a.map, f"{a.gebied}-v{k['versie']}-bodem.json"),
                     os.path.join(a.map, f"{a.gebied}-bodem.json"))
@@ -242,6 +309,8 @@ def afwijzen(a):
     k = ov.get("kandidaat")
     ov["kandidaat"] = None
     ov["bijgewerkt"] = nu().strftime("%Y-%m-%dT%H:%MZ")
+    ov["volgende_controle"] = volgende_controle(instellingen(a.gebied))
+    zet_melding(ov, a.gebied, None, "afgewezen")
     schrijf(pad, ov)
     weg = opruimlijst(ov, a.gebied, os.listdir(a.map))
     uitvoer(versie=k["versie"] if k else "", weg=" ".join(weg))
@@ -257,9 +326,11 @@ for naam in ("controle", "kandidaat", "vrijgeven", "afwijzen"):
         s.add_argument("--versie", required=True)
         s.add_argument("--issue", type=int, default=0)
         s.add_argument("--controle", choices=("ok", "fout"), required=True)
-        s.add_argument("--dagen", type=int, default=7)
+        s.add_argument("--dagen", type=int, help="overgangsperiode; standaard uit het gebiedsbestand")
     if naam == "vrijgeven":
         s.add_argument("--forceer", action="store_true")
+    if naam in ("kandidaat", "vrijgeven"):
+        s.add_argument("--meld-url", default="", help="waar gebruikers problemen kunnen melden")
 s = sub.add_parser("vergelijk")
 s.add_argument("--oud", required=True)
 s.add_argument("--nieuw", required=True)

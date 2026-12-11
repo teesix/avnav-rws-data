@@ -13,6 +13,7 @@ on:
         type: choice
         options: [automatisch, controle-forceren, vrijgeven, afwijzen]
         default: automatisch
+      dagen: {description: "Overgangsperiode in dagen (leeg = uit het gebiedsbestand)", default: ""}
   issues:
     types: [labeled, closed]
 permissions: {contents: write, issues: write}
@@ -64,7 +65,7 @@ jobs:
           [ "$BESLUIT" = wacht ] && exit 0
           if [ "$BESLUIT" = vrijgeven ]; then
             F=""; [ "$CTRL" != ok ] && F=--forceer
-            python scripts/bodem_versies.py vrijgeven --map rel --gebied $G $F > uit.txt
+            python scripts/bodem_versies.py vrijgeven --map rel --gebied $G $F --meld-url "https://github.com/$R/issues" > uit.txt
             TEKST="Bodem $V is vrijgegeven en nu actueel. De vorige versie blijft beschikbaar."
             gh release upload bodem-$G rel/$G-bodem.json --clobber
           else
@@ -85,6 +86,7 @@ jobs:
         run: |
           if [ "$ACTIE" = controle-forceren ] || [ "$(date -u +%u)" = 1 ] || [ ! -f rel/$G-bodem-versies.json ]; then
             python scripts/bodem_versies.py controle --map rel --gebied $G
+            [ -f rel/$G-bodem-versies.json ] && gh release upload bodem-$G rel/$G-bodem-versies.json --clobber
             [ "$ACTIE" = controle-forceren ] && echo "nieuw=true" >> $GITHUB_OUTPUT || true
           else
             echo "geen controledag"
@@ -93,6 +95,8 @@ jobs:
         if: steps.controle.outputs.nieuw == 'true'
         run: |
           V=$(date -u +%Y%m%d)
+          DAGEN="${{ inputs.dagen }}"
+          [ -z "$DAGEN" ] && DAGEN=$(python -c "from rwsdata import laad_gebied;print(laad_gebied('$G').get('bodemversies',{}).get('overgang_dagen',14))")
           python scripts/maak_bodem.py --gebied $G --uit rel --versie $V
           if [ -f rel/$G-bodem.json ]; then
             python scripts/bodem_versies.py vergelijk --oud rel/$G-bodem.json --nieuw rel/$G-v$V-bodem.json \
@@ -104,13 +108,19 @@ jobs:
           for f in rel/$G-v$V-bodem*; do gh release upload bodem-$G "$f" --clobber; done
           PNG=""; [ -f rel/$G-v$V-bodem-verschil.png ] && PNG="![verschilkaart](https://github.com/$R/releases/download/bodem-$G/$G-v$V-bodem-verschil.png)"
           if [ "$CTRL" = ok ]; then
-            KOP="Nieuwe bodem $V voor $G: wordt over 7 dagen vanzelf actueel"
-            UITLEG="Alle controles zijn goed. Over 7 dagen wordt deze bodem actueel. Label **goedgekeurd** geeft hem direct vrij; label **afgekeurd** of dit issue sluiten wijst hem af."
+            KOP="Nieuwe bodem $V voor $G: te testen, wordt over $DAGEN dagen standaard"
+            UITLEG="Alle controles zijn goed. Gebruikers kunnen deze bodem nu testen als Nieuw (test); over $DAGEN dagen wordt hij standaard. Label **goedgekeurd** geeft hem direct vrij; label **afgekeurd** of dit issue sluiten wijst hem af. Problemen van testers kunnen als reactie onder dit issue."
           else
             KOP="Nieuwe bodem $V voor $G: AFGEKEURD door de controle"
             UITLEG="Een of meer controles zijn fout. De bodem wordt niet vanzelf vrijgegeven. Label **goedgekeurd** geeft hem toch vrij; sluit dit issue om hem af te wijzen."
           fi
           printf '%s\n\n%s\n\n%s\n\n%s\n' "$UITLEG" "$(cat verschil.md)" "$PNG" "Run: ${{ github.server_url }}/$R/actions/runs/${{ github.run_id }}" > body.md
           I=$(gh api repos/$R/issues -f title="$KOP" -F body=@body.md -f "labels[]=bodem" --jq .number)
-          python scripts/bodem_versies.py kandidaat --map rel --gebied $G --versie $V --issue $I --controle $CTRL
+          python scripts/bodem_versies.py kandidaat --map rel --gebied $G --versie $V --issue $I --controle $CTRL \
+            --dagen $DAGEN --meld-url "https://github.com/$R/issues/$I"
+          python -c "import json;m=json.load(open('rel/$G-bodem-versies.json')).get('melding');print(m['tekst'] if m else '')" > melding.txt
+          if [ -s melding.txt ]; then
+            printf '**Bericht dat gebruikers in de plugin zien:**\n\n> %s\n' "$(cat melding.txt)" > m.md
+            gh api repos/$R/issues/$I/comments -F body=@m.md >/dev/null
+          fi
           gh release upload bodem-$G rel/$G-bodem-versies.json --clobber
