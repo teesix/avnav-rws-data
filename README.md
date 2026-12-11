@@ -42,3 +42,14 @@ Waterstand uit het model ligt in de Waddenzee gemiddeld binnen enkele centimeter
 GPL-3.0-or-later. Het ophalen en regridden is gebaseerd op
 [signalk-router-data](https://github.com/marcelrv/signalk-router-data) van Marcel Verpaalen (GPL-3.0).
 Data: Rijkswaterstaat / Deltares (CC0).
+
+## Loket: kern en wrappers
+
+Het loket is opgesplitst zodat het ook buiten Cloudflare kan draaien:
+
+- `loket/kern.js`: alle logica (status, vraag-venster, nachtrust, nieuwe run zoeken, bestanden doorgeven, meldingen), zonder platform.
+- `loket/github.js`: koppelstukken voor GitHub (bestanden uit releases, `meldingen.json`, verwerking starten via de workflow).
+- `loket/cloudflare.js`: de Cloudflare Worker (KV, cache, cron). Dit is het startpunt in `wrangler.toml`.
+- `loket/test.mjs`: test van de kern in Node, met nagebootste koppelstukken (`node loket/test.mjs`).
+
+Een andere uitrol (bijvoorbeeld Node in Docker of op een Pi) schrijft alleen een eigen wrapper met opslag, cache en een periodieke taak.

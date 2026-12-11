@@ -1,5 +1,5 @@
 name = "avnav-rws-loket"
-main = "loket.js"
+main = "cloudflare.js"
 compatibility_date = "2026-12-01"
 
 [vars]
