@@ -2,7 +2,7 @@
 // Loket voor de AvNav RWS-laag (Cloudflare Worker).
 //
 // De plugin kent alleen dit adres. Het loket
-//  - geeft de lijst met gebieden en hun status (GET /gebieden),
+//  - geeft de lijst met gebieden, hun status, bodemversies en berichten voor gebruikers (GET /gebieden),
 //  - neemt een vraag of ververs-venster aan en start zo nodig de verwerking (POST /vraag),
 //  - levert index, pakket en bodem door vanaf de GitHub-release (GET /index/<gebied>, /bestand/<gebied>/<naam>),
 //  - kijkt met een cron-trigger, alleen zolang er vraag is en niet 's nachts, of Matroos een nieuwe run heeft.
@@ -35,6 +35,24 @@ async function leesIndex(env, gebied) {
   const r = await fetch(releaseUrl(env, `data-${gebied}`, `${gebied}.json`), {cf: {cacheTtl: 60}});
   if (!r.ok) return null;
   try { return await r.json(); } catch { return null; }
+}
+
+// Bodemversies (actueel, vorige, kandidaat) en de automatische bodemmelding.
+async function leesBodemVersies(env, gebied) {
+  const r = await fetch(releaseUrl(env, `bodem-${gebied}`, `${gebied}-bodem-versies.json`), {cf: {cacheTtl: 300}});
+  if (!r.ok) return null;
+  try { return await r.json(); } catch { return null; }
+}
+
+// Algemene berichten uit meldingen.json in de repository (tak main).
+async function leesMeldingen(env) {
+  const r = await fetch(`https://raw.githubusercontent.com/${env.REPO}/main/meldingen.json`, {cf: {cacheTtl: 300}});
+  if (!r.ok) return [];
+  try { return (await r.json()).meldingen || []; } catch { return []; }
+}
+
+function actueleMeldingen(lijst, nu = Date.now()) {
+  return lijst.filter(m => m && m.id && (!m.vanaf || Date.parse(m.vanaf) <= nu) && (!m.tot || Date.parse(m.tot) > nu));
 }
 
 async function staat(env, gebied) {
@@ -90,6 +108,16 @@ async function bewaakGebied(env, gebied, {forceer = false} = {}) {
   return {s, index, bezig: false};
 }
 
+function bodemVan(v) {
+  if (!v) return null;
+  return {
+    actueel: v.actueel, vorige: v.vorige,
+    kandidaat: v.kandidaat ? {versie: v.kandidaat.versie, json: v.kandidaat.json, vrijgave_na: v.kandidaat.vrijgave_na} : null,
+    versies: (v.versies || []).map(x => ({versie: x.versie, json: x.json, meetjaar: x.meetjaar})),
+    volgende_controle: v.volgende_controle || null,
+  };
+}
+
 function statusVan(env, gebied, {s, index, bezig}) {
   const volgende = index ? new Date(Date.parse(index.run) + 3 * 36e5 + RUN_BESCHIKBAAR_NA_MIN * 6e4).toISOString() : null;
   return {
@@ -108,7 +136,8 @@ async function proxyAsset(env, tag, naam, request, ctx) {
   if (!/^[A-Za-z0-9._-]+$/.test(naam)) return json({fout: "ongeldige naam"}, 400);
   const cache = caches.default;
   const sleutel = new Request(new URL(request.url).toString());
-  const vast = naam.endsWith(".bin.gz");
+  // Alleen bestanden met een run of versie in de naam veranderen nooit; <gebied>-bodem.json e.d. wel.
+  const vast = naam.endsWith(".bin.gz") && /\d{8}/.test(naam);
   if (vast) {
     const c = await cache.match(sleutel);
     if (c) return c;
@@ -133,10 +162,15 @@ export default {
     try {
       if (delen[0] === "" || delen[0] === "gebieden") {
         const lijst = [];
+        const meldingen = actueleMeldingen(await leesMeldingen(env).catch(() => []));
         for (const g of gebieden(env)) {
-          lijst.push(statusVan(env, g, {s: await staat(env, g), index: await leesIndex(env, g), bezig: false}));
+          const st = statusVan(env, g, {s: await staat(env, g), index: await leesIndex(env, g), bezig: false});
+          const bv = await leesBodemVersies(env, g).catch(() => null);
+          st.bodem = bodemVan(bv);
+          if (bv && bv.melding) meldingen.push(...actueleMeldingen([bv.melding]));
+          lijst.push(st);
         }
-        return json({versie: 1, gebieden: lijst, nacht: env.NACHT || "23-6"});
+        return json({versie: 1, gebieden: lijst, meldingen, nacht: env.NACHT || "23-6"});
       }
       const gebied = delen[1];
       if (gebied && !gebieden(env).includes(gebied)) return json({fout: "onbekend gebied", gebied}, 404);
