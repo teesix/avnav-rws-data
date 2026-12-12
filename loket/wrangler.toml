@@ -9,7 +9,7 @@ NACHT = "23-6"
 
 [[kv_namespaces]]
 binding = "LOKET"
-id = "VUL_IN_NA_AANMAKEN"
+id = "31459caaaf384a73b785c23635fe330b"
 
 [triggers]
 crons = ["*/30 * * * *"]
