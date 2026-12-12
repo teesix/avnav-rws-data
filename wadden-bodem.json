@@ -1,0 +1,43 @@
+{
+ "versie": 1,
+ "gebied": "wadden",
+ "bestand": "wadden-bodem.bin.gz",
+ "bytes": 214229,
+ "raster": {
+  "lat0": 52.88,
+  "lon0": 4.55,
+  "dlat": 0.0018,
+  "dlon": 0.003,
+  "nlat": 468,
+  "nlon": 934
+ },
+ "schaal": 0.01,
+ "eenheid": "m NAP",
+ "ontbreekt": -32768,
+ "omschrijving": "gemiddelde bodem per cel uit alle 20 m-punten",
+ "extra": [
+  {
+   "id": "ondiepst",
+   "bestand": "wadden-bodem-ondiepst.bin.gz",
+   "schaal": 0.01,
+   "eenheid": "m NAP",
+   "omschrijving": "hoogste (ondiepste) meting in de cel",
+   "bytes": 211773
+  },
+  {
+   "id": "meetjaar",
+   "bestand": "wadden-bodem-meetjaar.bin.gz",
+   "schaal": 1.0,
+   "eenheid": "jaar",
+   "omschrijving": "gemiddeld meetjaar van de metingen in de cel",
+   "bytes": 9433
+  }
+ ],
+ "meetjaar": {
+  "min": 1926,
+  "max": 2025,
+  "mediaan": 2022
+ },
+ "aangemaakt": "2026-12-10T21:04Z",
+ "bron": "Rijkswaterstaat vaklodingen via Deltares OpenEarth (opendap.deltares.nl)"
+}

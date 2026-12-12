@@ -1,0 +1,19 @@
+{
+ "gebied": "wadden",
+ "actueel": null,
+ "vorige": null,
+ "kandidaat": {
+  "versie": "20261211",
+  "issue": 2,
+  "controle": "ok",
+  "aangemaakt": "2026-12-11T08:07Z",
+  "meetjaar": {
+   "min": 1926,
+   "max": 2025,
+   "mediaan": 2022
+  },
+  "vrijgave_na": "2026-12-18T08:07Z"
+ },
+ "versies": [],
+ "bijgewerkt": "2026-12-11T08:07Z"
+}
