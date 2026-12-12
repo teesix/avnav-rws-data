@@ -4,7 +4,7 @@
 Adres via de omgevingsvariabele LOKET of als argument."""
 import hashlib, json, os, sys, urllib.request
 
-LOKET = (sys.argv[1] if len(sys.argv) > 1 else os.environ.get("LOKET", "https://avnav-rws-data.paulsadds.workers.dev")).rstrip("/")
+LOKET = (sys.argv[1] if len(sys.argv) > 1 else os.environ.get("LOKET", "https://avnav-rws-loket.paulsadds.workers.dev")).rstrip("/")
 
 
 def haal(pad):
