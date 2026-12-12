@@ -13,7 +13,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from rwsdata import laad_gebied
 from rwsdata.bodem import maak_bodem
-from rwsdata.pakket import naar_int16, raster_info, schrijf_gz, schrijf_json
+from rwsdata.pakket import naar_int16, raster_info, schrijf_gz, schrijf_json, sha256
 from rwsdata.raster import doel_assen
 
 p = argparse.ArgumentParser()
@@ -39,9 +39,11 @@ for veld, arr, schaal, eenheid, oms in [
         ("meetjaar", jaar, 1.0, "jaar", "gemiddeld meetjaar van de metingen in de cel")]:
     b = f"{voor}-{veld}.bin.gz"
     extra.append({"id": veld, "bestand": b, "schaal": schaal, "eenheid": eenheid, "omschrijving": oms,
-                  "bytes": schrijf_gz(os.path.join(a.uit, b), naar_int16(arr, schaal))})
+                  "bytes": schrijf_gz(os.path.join(a.uit, b), naar_int16(arr, schaal)),
+                  "sha256": sha256(os.path.join(a.uit, b))})
 schrijf_json(os.path.join(a.uit, f"{voor}.json"), {
     "versie": 1, "bodemversie": a.versie, "gebied": a.gebied, "bestand": naam, "bytes": grootte,
+    "sha256": sha256(os.path.join(a.uit, naam)),
     "raster": raster_info(lats, lons), "schaal": 0.01, "eenheid": "m NAP", "ontbreekt": -32768,
     "omschrijving": "gemiddelde bodem per cel uit alle 20 m-punten",
     "extra": extra,

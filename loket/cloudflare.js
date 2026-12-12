@@ -22,6 +22,8 @@ function loket(env, ctx) {
     },
     achtergrond: p => ctx.waitUntil(p),
     log: (...a) => console.log(...a),
+    // Matroos-runlijst 5 minuten in de Cloudflare-cache: veel verzoeken, hooguit één vraag per 5 min aan Matroos.
+    fetch: (url, opties = {}) => fetch(url, {...opties, cf: {cacheTtl: 300, cacheEverything: true}}),
   });
 }
 

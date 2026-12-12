@@ -11,6 +11,7 @@ noemt ze onder "varianten" met stap_min, minuten (na de run) en raster. Bovenin
 de index staat de eerste variant, zodat lezers van de eerste opzet blijven werken.
 Bodem: [rij][kolom], m NAP x 100 (positief = boven NAP)."""
 import gzip
+import hashlib
 import json
 import os
 
@@ -31,6 +32,15 @@ def schrijf_gz(pad: str, arr: np.ndarray) -> int:
     with gzip.GzipFile(pad, "wb", compresslevel=9, mtime=0) as f:
         f.write(np.ascontiguousarray(arr).tobytes())
     return os.path.getsize(pad)
+
+
+def sha256(pad: str) -> str:
+    """Controlegetal van een bestand; de plugin vergelijkt het na de download."""
+    h = hashlib.sha256()
+    with open(pad, "rb") as f:
+        for blok in iter(lambda: f.read(1 << 20), b""):
+            h.update(blok)
+    return h.hexdigest()
 
 
 def raster_info(lats, lons) -> dict:
