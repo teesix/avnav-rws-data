@@ -1,6 +1,8 @@
-name = "avnav-rws-loket"
+name = "avnav-rws-data"
 main = "cloudflare.js"
 compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
 
 [vars]
 REPO = "teesix/avnav-rws-data"
