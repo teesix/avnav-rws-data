@@ -1,0 +1,2 @@
+# Alleen voor de voorbeeldplaatjes en de bodemverschilkaart
+matplotlib==3.11.2

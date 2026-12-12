@@ -8,7 +8,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from rwsdata import laad_gebied, matroos
-from rwsdata.pakket import ONTBREEKT, VERSIE, naar_int16, raster_info, schrijf_gz, schrijf_json
+from rwsdata.pakket import ONTBREEKT, VERSIE, naar_int16, raster_info, schrijf_gz, schrijf_json, sha256
 from rwsdata.raster import bouw_interpolatie, doel_assen, pas_toe
 
 # Controlepunten (lat, lon) voor het logboek
@@ -116,6 +116,7 @@ for var in varianten:
         "id": var["id"], "omschrijving": var.get("omschrijving", ""), "stap_min": var["stap_min"],
         "minuten": [m for _, m in stappen], "raster": raster_info(lats, lons),
         "bestand": naam, "bytes": grootte, "bytes_uitgepakt": int(data.nbytes),
+        "sha256": sha256(os.path.join(a.uit, naam)),
     })
 
 # De eerste variant staat ook bovenin de index, zodat lezers van versie 1 blijven werken.
@@ -126,7 +127,7 @@ index = {
     "uren": [m // 60 for m in eerste["minuten"]] if eerste["stap_min"] == 60 else None,
     "aangemaakt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
     "volgende_run_verwacht": f"{run + timedelta(hours=3):%Y-%m-%dT%H:%MZ}",
-    "raster": eerste["raster"], "bestand": eerste["bestand"], "bytes": eerste["bytes"],
+    "raster": eerste["raster"], "bestand": eerste["bestand"], "bytes": eerste["bytes"], "sha256": eerste["sha256"],
     "ontbreekt": ONTBREEKT,
     "velden": VELDEN,
     "varianten": pakketten,

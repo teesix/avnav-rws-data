@@ -16,13 +16,23 @@
 //   k.cache    {zoek(sleutel) -> Response|null, bewaar(sleutel, Response)}   optioneel
 //   k.achtergrond(promise)                         optioneel; laat werk na het antwoord doorlopen
 //   k.log(...)                                     optioneel
-//   k.fetch                                        optioneel; standaard de globale fetch (voor Matroos)
+//   k.fetch                                        optioneel; standaard de globale fetch (voor Matroos).
+//                                                  Laat de wrapper het antwoord enkele minuten cachen,
+//                                                  zodat een stroom verzoeken Matroos niet belast.
 
 export const MATROOS = "https://noos.matroos.rws.nl/direct/get_anal_times.php?database=maps2d&source=dcsm7_harmonie_bf_f2w_zuno";
 export const MAX_VENSTER_DAGEN = 14;
 export const VERWERKTIJD_MIN = 18;         // ophalen (elke 10 min, ~12 min) + verwerken, ruim genomen
 export const HERSTART_NA_MIN = 20;         // niet vaker dan dit een nieuwe verwerking starten
 export const RUN_BESCHIKBAAR_NA_MIN = 270; // een run staat ongeveer 4 uur na de run-tijd op Matroos
+
+// Begrenzing van schrijfacties (gratis KV: 1.000 per dag). Het vraagvenster wordt afgerond: tot 24 uur
+// vooruit op hele uren, verder op hele dagen (UTC). Alleen een echte verlenging wordt opgeslagen, dus
+// ook een stroom verzoeken kost hooguit enkele tientallen schrijfacties per dag.
+export function rondVensterAf(tot, nu = Date.now()) {
+  const uur = 36e5, dag = 864e5;
+  return tot - nu <= dag ? Math.ceil(tot / uur) * uur : Math.ceil(tot / dag) * dag;
+}
 
 export const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -77,7 +87,8 @@ export function maakLoket(k) {
   const bewaar = (g, s) => k.opslag.schrijf(`staat:${g}`, s);
 
   async function nieuwsteRun() {
-    const nu = new Date(), van = new Date(nu - 2 * 864e5);
+    // Afgerond op 5 minuten, zodat de URL (en dus de cache van de wrapper) 5 minuten gelijk blijft.
+    const nu = new Date(Math.floor(Date.now() / 3e5) * 3e5), van = new Date(nu - 2 * 864e5);
     const f = d => d.toISOString().slice(0, 16).replace(/[-T:]/g, "");
     const r = await haalFetch(`${MATROOS}&tstart=${f(van)}&tstop=${f(nu)}`);
     if (!r.ok) throw new Error(`Matroos ${r.status}`);
@@ -165,9 +176,12 @@ export function maakLoket(k) {
         try { body = await request.json(); } catch { /* leeg = eenmalig */ }
         const s = await staat(g);
         const max = Date.now() + MAX_VENSTER_DAGEN * 864e5;
-        const tot = body.tot ? Math.min(Date.parse(body.tot) || 0, max) : Date.now() + 36e5;
-        if (!s.vraag_tot || tot > Date.parse(s.vraag_tot)) s.vraag_tot = new Date(tot).toISOString();
-        await bewaar(g, s);
+        const gevraagd = body.tot ? Math.min(Date.parse(body.tot) || 0, max) : Date.now() + 36e5;
+        const tot = rondVensterAf(gevraagd);
+        if (!s.vraag_tot || tot > Date.parse(s.vraag_tot)) {
+          s.vraag_tot = new Date(tot).toISOString();
+          await bewaar(g, s);
+        }
         return json(statusVan(g, await bewaakGebied(g, {forceer: true})));
       }
       if (delen[0] === "index") return geefDoor("data", g, `${g}.json`, request);

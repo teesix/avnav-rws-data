@@ -2,7 +2,7 @@
 // Test van de loket-kern met nagebootste koppelstukken, in Node 18+: node loket/test.mjs
 // Laat ook zien dat de kern zonder Cloudflare draait.
 import assert from "node:assert/strict";
-import {maakLoket, actueleMeldingen} from "./kern.js";
+import {maakLoket, actueleMeldingen, rondVensterAf} from "./kern.js";
 
 const index = {run: "2026-12-10T15:00Z", aangemaakt: "2026-12-10T21:00Z", naam: "Waddenzee", bytes: 2,
   varianten: [{id: "800m-60min", omschrijving: "x", stap_min: 60, minuten: [0, 60], bytes: 2, bytes_uitgepakt: 8}]};
@@ -15,12 +15,13 @@ const bestanden = {
   "bodem/wadden-bodem.json": "{}",
 };
 const gestart = [], kv = new Map(), cache = new Map();
+let schrijfacties = 0;
 let matroosRuns = "202612101500 202612101800";
 
 function loket() {
   return maakLoket({
     config: {gebieden: ["wadden"], nacht: "0-0"},
-    opslag: {lees: async s => kv.get(s) ?? null, schrijf: async (s, w) => kv.set(s, structuredClone(w))},
+    opslag: {lees: async s => kv.get(s) ?? null, schrijf: async (s, w) => { schrijfacties++; kv.set(s, structuredClone(w)); }},
     bron: {
       haal: async (soort, g, naam) => bestanden[`${soort}/${naam}`] !== undefined
         ? new Response(bestanden[`${soort}/${naam}`]) : new Response("", {status: 404}),
@@ -67,6 +68,16 @@ assert.equal((await vraag("/bestand/wadden/../geheim")).status, 404);
 assert.equal((await vraag("/bestand/wadden/a%20b")).status, 400);
 assert.equal((await vraag("/index/elders")).status, 404);
 assert.equal((await vraag("/onzin/wadden")).status, 404);
+
+// een stroom verzoeken met steeds iets langere vensters kost maar enkele schrijfacties
+const voor = schrijfacties;
+for (let i = 1; i <= 2000; i++) {
+  const tot = new Date(Date.now() + i * 9 * 6e4).toISOString();  // elke keer 9 minuten verder, tot ~12,5 dag
+  await vraag("/vraag/wadden", {method: "POST", body: JSON.stringify({tot})});
+}
+assert.ok(schrijfacties - voor <= 40, `te veel schrijfacties: ${schrijfacties - voor}`);
+assert.equal(rondVensterAf(Date.parse("2026-12-12T10:05Z"), Date.parse("2026-12-12T10:00Z")), Date.parse("2026-12-12T11:00Z"));
+assert.equal(rondVensterAf(Date.parse("2026-12-15T10:05Z"), Date.parse("2026-12-12T10:00Z")), Date.parse("2026-12-16T00:00Z"));
 
 assert.equal(actueleMeldingen([{id: "x", vanaf: "2999-01-01T00:00Z"}]).length, 0);
 console.log("loket-kern: alle tests geslaagd");
